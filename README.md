@@ -1,9 +1,11 @@
 # ETA Receiver image for Raspberry Pi 4
 
-ETA Receiver image for Raspberry Pi 4, based on Raspberry Pi OS Lite: Raspberry Pi OS Lite with
-the real-time kernel and the [ETA](https://github.com/etaaudio/ETA) network audio receiver. On
-first boot it sets itself up: Ethernet, the USB DAC or HAT it finds, and the user you made in
-Raspberry Pi Imager.
+An operating system for Raspberry Pi 4 that runs the [ETA](https://github.com/etaaudio/ETA)
+network audio receiver: Debian trixie (arm64) with Debian's real-time kernel, the Pi boot firmware
+and ETA, built from scratch by `pi-image.sh`. On first boot it sets itself up: Ethernet, the USB
+DAC it finds, and the user, SSH and Wi-Fi you set in Raspberry Pi Imager (through cloud-init).
+
+HATs: Debian's kernel can't load most Raspberry Pi HAT overlays, so use a USB DAC.
 
 ## Install
 
@@ -20,11 +22,9 @@ Plug in the DAC and Ethernet before powering on. Full instructions:
 ## Source
 
 Each image release lists the packages it contains (`*.packages.txt`) and carries the source of
-every package it adds to the base image, as `.tar.part-*` files (join them with
-`cat <name>.tar.part-* > <name>.tar`). The source of the base image's own packages is in the
-`sources-<date>` release named in the image's notes and in `/etc/eta-image`. `sources-*`
-releases are never deleted. ETA's own source is its release in
-[etaaudio/ETA](https://github.com/etaaudio/ETA/releases).
+every one of them, fetched from Debian in the same build, as `.tar.part-*` files (join them with
+`cat <name>.tar.part-* > <name>.tar`). Releases are never deleted. ETA's own source is its
+release in [etaaudio/ETA](https://github.com/etaaudio/ETA/releases).
 
 ## How images are built
 
@@ -33,14 +33,14 @@ releases are never deleted. ETA's own source is its release in
 - **On an ETA release.** Publishing a release in etaaudio/ETA starts a build. The build makes a
   draft release here, which is tested on a Pi 4 and then published.
 - **By hand.** Actions → build → Run workflow, with an ETA tag. To rebuild the same ETA version,
-  for example after a new base image, use the next suffix: `v0.5.0-2`.
-- **New base image.** Change only `base.env` in a pull request. After it merges, run the
-  workflow once with `base_sources`, then with a tag.
+  for example for Debian updates, use the next suffix: `v0.5.0-2`.
+- **Test build.** Run workflow with `eta_ref` (an ETA branch or commit) instead: it builds the
+  `.deb` from that source and uploads the image as a workflow artifact, with no release.
 
 ## Licence
 
 The MIT licence (`LICENSE`) covers this repository's own scripts only. The image's packages keep
 their own licences, found in `/usr/share/doc/*/copyright` on the image.
 
-Raspberry Pi is a trademark of Raspberry Pi Ltd. This image is not made or endorsed by
-Raspberry Pi Ltd.
+Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in
+the Public Interest, Inc. This image is not made or endorsed by either.
