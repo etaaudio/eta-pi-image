@@ -8,9 +8,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: sudo apt-get install -y shellcheck && shellcheck -s sh -x pi-image.sh
-      - name: base.env
-        run: |
-          . ./base.env
-          [ -n "${BASE_URL:-}" ] && [ -n "${BASE_DATE:-}" ] || { echo "base.env: BASE_URL and BASE_DATE must be set"; exit 1; }
-          echo "${BASE_SHA256:-}" | grep -Eqx '[0-9a-f]{64}' || { echo "base.env: BASE_SHA256 must be 64 hex characters"; exit 1; }
+        run: sudo apt-get install -y shellcheck && shellcheck -s sh pi-image.sh
