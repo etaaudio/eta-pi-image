@@ -16,6 +16,10 @@ SUITE=trixie
 MIRROR=http://deb.debian.org/debian
 PI_ARCHIVE=http://archive.raspberrypi.com/debian
 PI_KEY_FPR=CF8A1AF502A2AA2D763BAE7E82B129927FA3303E   # Raspberry Pi Archive Signing Key
+# Their keyring package: its copy of the key is re-signed with SHA-512 (the raspberrypi.gpg.key
+# on their site is SHA-1 bound, which trixie's apt refuses). A newer keyring: update both lines.
+PI_KEYRING_DEB=pool/main/r/raspberrypi-archive-keyring/raspberrypi-archive-keyring_2025.1+rpt1_all.deb
+PI_KEYRING_SHA256=2e727149d7acb8cc7f604e66d0049161039c8aa1eaf1175e54f9e69d963d60e4
 REPO=https://github.com/etaaudio/eta-pi-image
 BOOT_ARGS='isolcpus=3 nohz_full=3 rcu_nocbs=3'
 HOSTNAME_DEFAULT=eta-receiver   # Imager's hostname setting replaces it
@@ -74,7 +78,10 @@ Components: main non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 EOF
 # Raspberry Pi's archive: only the kernel, linux-base and boot firmware come from it.
-curl -fsSL "$PI_ARCHIVE/raspberrypi.gpg.key" | gpg --dearmor > "$R/usr/share/keyrings/eta-raspberrypi.gpg"
+curl -fsSL -o "$W/pi-keyring.deb" "https://archive.raspberrypi.com/debian/$PI_KEYRING_DEB"
+echo "$PI_KEYRING_SHA256  $W/pi-keyring.deb" | sha256sum -c --quiet || die "Raspberry Pi keyring package checksum differs"
+dpkg-deb --fsys-tarfile "$W/pi-keyring.deb" | tar -xO ./usr/share/keyrings/raspberrypi-archive-keyring.pgp > "$R/usr/share/keyrings/eta-raspberrypi.gpg"
+rm -f "$W/pi-keyring.deb"
 gpg --show-keys --with-colons "$R/usr/share/keyrings/eta-raspberrypi.gpg" | grep -q "^fpr:::::::::$PI_KEY_FPR:" ||
     die "Raspberry Pi archive key is not $PI_KEY_FPR"
 cat > "$R/etc/apt/sources.list.d/raspberrypi.sources" <<EOF
