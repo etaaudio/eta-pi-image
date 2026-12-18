@@ -1,6 +1,6 @@
-# ETA Receiver image for Raspberry Pi 4
+# ETA Receiver image for Raspberry Pi 4 and 5
 
-An operating system for Raspberry Pi 4 that runs the [ETA](https://github.com/etaaudio/ETA)
+An operating system for Raspberry Pi 4 and 5 that runs the [ETA](https://github.com/etaaudio/ETA)
 network audio receiver: Debian trixie (arm64) with Raspberry Pi's real-time kernel and boot
 firmware, and ETA, built from scratch by `pi-image.sh`. On first boot it sets itself up: Ethernet,
 the USB DAC or audio HAT it finds, and the user, SSH and Wi-Fi you set in Raspberry Pi Imager
@@ -18,7 +18,7 @@ In Raspberry Pi Imager 2.0 or later: **App options → Content repository**, and
 https://github.com/etaaudio/eta-pi-image/releases/latest/download/os_list_eta.json
 ```
 
-Then choose Raspberry Pi 4, **ETA Receiver**, set your user, SSH and Wi-Fi, and write the card.
+Then choose your Raspberry Pi (4 or 5), **ETA Receiver**, set your user, SSH and Wi-Fi, and write the card.
 Plug in the DAC and Ethernet before powering on. Full instructions:
 [ETA's INSTALL.md](https://github.com/etaaudio/ETA/blob/main/docs/INSTALL.md).
 
@@ -34,7 +34,7 @@ release in [etaaudio/ETA](https://github.com/etaaudio/ETA/releases).
 `.github/workflows/build.yml` runs `pi-image.sh` on a GitHub arm64 runner:
 
 - **On an ETA release.** Publishing a release in etaaudio/ETA starts a build. The build makes a
-  draft release here, which is tested on a Pi 4 and then published.
+  draft release here, which is tested on a Pi 4 and a Pi 5 and then published.
 - **By hand.** Actions → build → Run workflow, with an ETA tag. To rebuild the same ETA version,
   for example for Debian updates, use the next suffix: `v0.5.0-2`.
 - **Test build.** Run workflow with `eta_ref` (an ETA branch or commit) instead: it builds the
