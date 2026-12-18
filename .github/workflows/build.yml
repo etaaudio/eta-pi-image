@@ -1,0 +1,73 @@
+# Build the ETA Receiver image for an ETA release, as a draft release here.
+# Started by etaaudio/ETA when a release is published (repository_dispatch eta-release), or by hand.
+# By hand with base_sources: publish the sources-<BASE_DATE> release for a new base.env (run once
+# per base, before the first image on it).
+name: build
+on:
+  repository_dispatch:
+    types: [eta-release]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "ETA tag, vX.Y.Z, or vX.Y.Z-N to rebuild the same version (ignored with base_sources)"
+        type: string
+        required: false
+      base_sources:
+        description: "Publish the sources release for base.env instead of building an image"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PAYLOAD_TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+      BASE_SOURCES: ${{ inputs.base_sources || false }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y parted e2fsprogs xz-utils
+      - name: Sources release for the base image
+        if: env.BASE_SOURCES == 'true'
+        run: |
+          . ./base.env
+          if gh release view "sources-$BASE_DATE" >/dev/null 2>&1; then echo "sources-$BASE_DATE already exists"; exit 1; fi
+          sudo sh pi-image.sh --base-sources dist
+          gh release create "sources-$BASE_DATE" dist/sources-* --latest=false --title "Source for the base image, Raspberry Pi OS Lite $BASE_DATE" \
+            --notes "Source for the packages in the ETA Receiver image base, Raspberry Pi OS Lite $BASE_DATE. Join the parts with: cat sources-$BASE_DATE.tar.part-* > sources.tar. Never deleted: images built on this base point here."
+      - name: Image
+        if: env.BASE_SOURCES != 'true'
+        run: |
+          # the tag comes from another repository: check it before using it
+          echo "$PAYLOAD_TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?' || { echo "bad tag: '$PAYLOAD_TAG'"; exit 1; }
+          TAG=$PAYLOAD_TAG
+          ETA_TAG=${TAG%%-*}
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists here: delete its draft, or use the next -N"; exit 1
+          fi
+          gh release download "$ETA_TAG" -R etaaudio/ETA -p 'eta-receiver_*_arm64.deb' -p SHA256SUMS -D dist
+          (cd dist && sha256sum -c --ignore-missing SHA256SUMS | tee ../sums.log)
+          [ "$(grep -c '_arm64.deb: OK$' sums.log)" = 1 ] || { echo "expected exactly one checked arm64 .deb"; exit 1; }
+          sudo TAG="$TAG" sh pi-image.sh dist/eta-receiver_*_arm64.deb out
+          (cd out && sha256sum * > SHA256SUMS)
+          . ./base.env
+          V=${TAG#v}
+          cat > notes.md <<NOTES
+          Draft: test on a Pi 4, then publish.
+
+          **ETA Receiver ${V%%-*}** for Raspberry Pi 4, based on Raspberry Pi OS Lite $BASE_DATE, with the real-time kernel.
+
+          Raspberry Pi Imager 2.0 or later: App options → Content repository → \`https://github.com/etaaudio/eta-pi-image/releases/latest/download/os_list_eta.json\`. Setup: https://github.com/etaaudio/ETA/blob/main/docs/INSTALL.md
+
+          Source:
+          - the base image's packages: https://github.com/etaaudio/eta-pi-image/releases/tag/sources-$BASE_DATE
+          - the packages this image adds: the \`.tar.part-*\` files here; join them with \`cat eta-receiver-*-sources.tar.part-* > sources.tar\`
+          - ETA itself: https://github.com/etaaudio/ETA/releases/tag/$ETA_TAG
+
+          Raspberry Pi is a trademark of Raspberry Pi Ltd.
+          NOTES
+          gh release create "$TAG" out/* --draft --title "ETA Receiver ${V} for Raspberry Pi 4" --notes-file notes.md
