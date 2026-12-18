@@ -8,6 +8,7 @@
 # Run as root on an arm64 Linux host (GitHub's ubuntu-24.04-arm). Works in ./work.
 # TAG defaults to vX.Y.Z from the package. Design: etaaudio/ETA docs/designs/pi_receiver_release.md,
 # item 16. SPDX-License-Identifier: MIT
+# shellcheck disable=SC2016  # dpkg-query's ${...} formats and chroot sh -c scripts are single-quoted on purpose
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=base.env
