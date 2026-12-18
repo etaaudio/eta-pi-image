@@ -51,7 +51,10 @@ fetch_sources() {
              $0 ~ /(^|\n)Types:[ \t]*deb[ \t]*(\n|$)/ { sub(/Types:[ \t]*deb[ \t]*/, "Types: deb-src"); print }' "$f"
     done > "$W/eta-src.sources"
     mv "$W/eta-src.sources" "$d/eta-src.sources"
-    [ ! -f "$R/etc/apt/sources.list" ] || sed -n 's/^deb\([[:space:]]\)/deb-src\1/p' "$R/etc/apt/sources.list" > "$d/eta-src.list"
+    for f in "$R/etc/apt/sources.list" "$d"/*.list; do   # one-line format, e.g. raspi.list
+        [ -f "$f" ] && sed -n 's/^deb\([[:space:]]\)/deb-src\1/p' "$f"
+    done > "$W/eta-src.list"
+    mv "$W/eta-src.list" "$d/eta-src.list"
     if ! cat "$d"/eta-src.* | grep -q trixie-security; then
         kr=/usr/share/keyrings/debian-archive-keyring.pgp   # trixie's name; .gpg before it
         [ -e "$R$kr" ] || kr=${kr%.pgp}.gpg
@@ -61,8 +64,9 @@ fetch_sources() {
     in_root apt-get update
     mkdir -p "$W/src" "$R/srv/eta-src"
     mount --bind "$W/src" "$R/srv/eta-src"
-    in_root sh -c 'cd /srv/eta-src && xargs -r apt-get source --download-only' < "$1" ||
-        die "apt-get source failed for a package in $1"
+    # one package at a time, so a failed build names every package apt can't find
+    in_root sh -c 'cd /srv/eta-src && bad=""; while read -r p; do apt-get -q source --download-only "$p" </dev/null >/dev/null || bad="$bad $p"; done
+        [ -z "$bad" ] || { echo "pi-image.sh: no source found for:$bad" >&2; exit 1; }' < "$1"
     rm -f "$d/eta-src.sources" "$d/eta-src.list"
     umount "$R/srv/eta-src"
     rmdir "$R/srv/eta-src"
