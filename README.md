@@ -38,7 +38,9 @@ release in [etaaudio/ETA](https://github.com/etaaudio/ETA/releases).
 - **By hand.** Actions → build → Run workflow, with an ETA tag. To rebuild the same ETA version,
   for example for Debian updates, use the next suffix: `v0.5.0-2`.
 - **Test build.** Run workflow with `eta_ref` (an ETA branch or commit) instead: it builds the
-  `.deb` from that source and uploads the image as a workflow artifact, with no release.
+  `.deb` from that source and uploads the image as a workflow artifact, with no release. With a
+  tag `vX.Y.Z-testN` as well, it publishes a pre-release (never "latest"); load it in Imager with
+  `https://github.com/etaaudio/eta-pi-image/releases/download/<tag>/os_list_eta.json`.
 
 ## Licence
 
