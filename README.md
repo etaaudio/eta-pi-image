@@ -1,11 +1,14 @@
 # ETA Receiver image for Raspberry Pi 4
 
 An operating system for Raspberry Pi 4 that runs the [ETA](https://github.com/etaaudio/ETA)
-network audio receiver: Debian trixie (arm64) with Debian's real-time kernel, the Pi boot firmware
-and ETA, built from scratch by `pi-image.sh`. On first boot it sets itself up: Ethernet, the USB
-DAC it finds, and the user, SSH and Wi-Fi you set in Raspberry Pi Imager (through cloud-init).
+network audio receiver: Debian trixie (arm64) with Raspberry Pi's real-time kernel and boot
+firmware, and ETA, built from scratch by `pi-image.sh`. On first boot it sets itself up: Ethernet,
+the USB DAC or audio HAT it finds, and the user, SSH and Wi-Fi you set in Raspberry Pi Imager
+(through cloud-init).
 
-HATs: Debian's kernel can't load most Raspberry Pi HAT overlays, so use a USB DAC.
+Only the kernel, `linux-base` and `raspi-firmware` come from Raspberry Pi's archive (apt pins
+everything else to Debian, and the build fails if anything else slips in): their kernel carries
+the HAT drivers and overlays that Debian's lacks.
 
 ## Install
 
