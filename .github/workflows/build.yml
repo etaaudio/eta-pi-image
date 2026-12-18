@@ -2,7 +2,8 @@
 # - repository_dispatch eta-release (sent by etaaudio/ETA when a release is published), or by
 #   hand with a tag: a draft release here with the image, its source and Imager's list.
 # - by hand with eta_ref (a branch or commit of etaaudio/ETA): a test build from that source,
-#   uploaded as a workflow artifact, no release.
+#   uploaded as a workflow artifact. With a tag vX.Y.Z-testN as well: a published pre-release
+#   (never "latest"), so Imager can load it from that release's os_list_eta.json.
 name: build
 on:
   repository_dispatch:
@@ -14,7 +15,7 @@ on:
         type: string
         required: false
       eta_ref:
-        description: "Test build: ETA branch or commit to build the .deb from (no release)"
+        description: "Test build: ETA branch or commit to build the .deb from (with a tag vX.Y.Z-testN: a pre-release)"
         type: string
         required: false
 permissions:
@@ -28,6 +29,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       PAYLOAD_TAG: ${{ github.event.client_payload.tag || inputs.tag }}
       ETA_REF: ${{ inputs.eta_ref }}
+      IN_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -50,14 +52,21 @@ jobs:
           git clone -q https://github.com/etaaudio/ETA.git eta && git -C eta checkout -q "$ETA_REF"
           sudo apt-get install -y build-essential libasound2-dev libavahi-compat-libdnssd-dev
           sh eta/packaging/deb.sh "$PWD/dist"
-          echo "TAG=v$(cat eta/VERSION)" >> "$GITHUB_ENV"
+          echo "ETA_SHA=$(git -C eta rev-parse HEAD)" >> "$GITHUB_ENV"
+          if [ -n "$IN_TAG" ]; then
+            echo "$IN_TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-test[0-9]+' || { echo "a test release's tag is vX.Y.Z-testN: '$IN_TAG'"; exit 1; }
+            if gh release view "$IN_TAG" >/dev/null 2>&1; then echo "release $IN_TAG exists here: use the next -testN"; exit 1; fi
+            echo "TAG=$IN_TAG" >> "$GITHUB_ENV"
+          else
+            echo "TAG=v$(cat eta/VERSION)" >> "$GITHUB_ENV"
+          fi
       - name: Image
         run: |
           sudo TAG="$TAG" sh pi-image.sh dist/eta-receiver_*_arm64.deb out
           sudo chown -R "$(id -u):$(id -g)" out
           (cd out && sha256sum * > SHA256SUMS)
       - name: Test build artifact
-        if: env.ETA_REF != ''
+        if: env.ETA_REF != '' && env.IN_TAG == ''
         uses: actions/upload-artifact@v4
         with:
           name: eta-receiver-image-test
@@ -82,3 +91,16 @@ jobs:
           Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in the Public Interest, Inc. This image is not made or endorsed by either.
           NOTES
           gh release create "$TAG" out/* --draft --title "ETA Receiver ${V} for Raspberry Pi 4" --notes-file notes.md
+      - name: Test pre-release
+        if: env.ETA_REF != '' && env.IN_TAG != ''
+        run: |
+          cat > notes.md <<NOTES
+          **Test build, not a release.** ETA built from [\`${ETA_SHA}\`](https://github.com/etaaudio/ETA/tree/${ETA_SHA}) (\`${ETA_REF}\`), for testing on a Pi 4. Based on Debian trixie with Debian's real-time kernel.
+
+          Raspberry Pi Imager 2.0 or later: App options → Content repository → \`https://github.com/etaaudio/eta-pi-image/releases/download/${TAG}/os_list_eta.json\`
+
+          Source: every package in the image, in the \`.tar.part-*\` files here (join them with \`cat eta-receiver-*-sources.tar.part-* > sources.tar\`); ETA itself: https://github.com/etaaudio/ETA/tree/${ETA_SHA}
+
+          Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in the Public Interest, Inc. This image is not made or endorsed by either.
+          NOTES
+          gh release create "$TAG" out/* --prerelease --latest=false --title "ETA Receiver ${TAG#v} (test) for Raspberry Pi 4" --notes-file notes.md
