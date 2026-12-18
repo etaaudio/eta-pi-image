@@ -82,7 +82,7 @@ jobs:
           cat > notes.md <<NOTES
           Draft: test on a Pi 4, then publish.
 
-          **ETA Receiver ${V%%-*}** for Raspberry Pi 4: an OS based on Debian trixie with Debian's real-time kernel and ETA's receiver.
+          **ETA Receiver ${V%%-*}** for Raspberry Pi 4: an OS based on Debian trixie with Raspberry Pi's real-time kernel and ETA's receiver: USB DACs and audio HATs.
 
           Raspberry Pi Imager 2.0 or later: App options → Content repository → \`https://github.com/etaaudio/eta-pi-image/releases/latest/download/os_list_eta.json\`. Setup: https://github.com/etaaudio/ETA/blob/main/docs/INSTALL.md
 
@@ -95,7 +95,7 @@ jobs:
         if: env.ETA_REF != '' && env.IN_TAG != ''
         run: |
           cat > notes.md <<NOTES
-          **Test build, not a release.** ETA built from [\`${ETA_SHA}\`](https://github.com/etaaudio/ETA/tree/${ETA_SHA}) (\`${ETA_REF}\`), for testing on a Pi 4. Based on Debian trixie with Debian's real-time kernel.
+          **Test build, not a release.** ETA built from [\`${ETA_SHA}\`](https://github.com/etaaudio/ETA/tree/${ETA_SHA}) (\`${ETA_REF}\`), for testing on a Pi 4. Based on Debian trixie with Raspberry Pi's real-time kernel; USB DACs and audio HATs.
 
           Raspberry Pi Imager 2.0 or later: App options → Content repository → \`https://github.com/etaaudio/eta-pi-image/releases/download/${TAG}/os_list_eta.json\`
 

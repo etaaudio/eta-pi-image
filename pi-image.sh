@@ -1,6 +1,7 @@
 #!/bin/sh
 # pi-image.sh: build the ETA Receiver OS image for Raspberry Pi 4: Debian trixie (arm64) built
-# from scratch, with Debian's real-time kernel, the Pi boot firmware, cloud-init (so Raspberry
+# from scratch, with Raspberry Pi's real-time kernel and boot firmware (from their archive, pinned
+# to those packages only: their kernel has the HAT drivers and overlays), cloud-init (so Raspberry
 # Pi Imager's user, SSH and Wi-Fi settings apply) and ETA's receiver package.
 #
 #   sudo TAG=vX.Y.Z[-N] sh pi-image.sh <eta-receiver_X.Y.Z_arm64.deb> <outdir>
@@ -13,6 +14,8 @@
 set -eu
 SUITE=trixie
 MIRROR=http://deb.debian.org/debian
+PI_ARCHIVE=http://archive.raspberrypi.com/debian
+PI_KEY_FPR=CF8A1AF502A2AA2D763BAE7E82B129927FA3303E   # Raspberry Pi Archive Signing Key
 REPO=https://github.com/etaaudio/eta-pi-image
 BOOT_ARGS='isolcpus=3 nohz_full=3 rcu_nocbs=3'
 HOSTNAME_DEFAULT=eta-receiver   # Imager's hostname setting replaces it
@@ -70,6 +73,27 @@ Suites: $SUITE-security
 Components: main non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 EOF
+# Raspberry Pi's archive: only the kernel, linux-base and boot firmware come from it.
+curl -fsSL "$PI_ARCHIVE/raspberrypi.gpg.key" | gpg --dearmor > "$R/usr/share/keyrings/eta-raspberrypi.gpg"
+gpg --show-keys --with-colons "$R/usr/share/keyrings/eta-raspberrypi.gpg" | grep -q "^fpr:::::::::$PI_KEY_FPR:" ||
+    die "Raspberry Pi archive key is not $PI_KEY_FPR"
+cat > "$R/etc/apt/sources.list.d/raspberrypi.sources" <<EOF
+Types: deb
+URIs: $PI_ARCHIVE
+Suites: $SUITE
+Components: main
+Signed-By: /usr/share/keyrings/eta-raspberrypi.gpg
+EOF
+cat > "$R/etc/apt/preferences.d/eta-raspberrypi" <<'EOF'
+# Everything comes from Debian except Raspberry Pi's kernel and boot firmware.
+Package: *
+Pin: origin archive.raspberrypi.com
+Pin-Priority: 1
+
+Package: raspi-firmware /^linux-.*rpi/
+Pin: origin archive.raspberrypi.com
+Pin-Priority: 990
+EOF
 mount -t proc proc "$R/proc"
 for m in sys dev; do mount --rbind "/$m" "$R/$m"; mount --make-rslave "$R/$m"; done
 rm -f "$R/etc/resolv.conf"
@@ -84,8 +108,20 @@ LABEL=RASPIFIRM  /boot/firmware vfat  rw,noatime  0 2
 EOF
 echo "$HOSTNAME_DEFAULT" > "$R/etc/hostname"
 printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' "$HOSTNAME_DEFAULT" > "$R/etc/hosts"
-echo 'ROOTPART=LABEL=RASPIROOT' > "$R/etc/default/raspi-firmware"
-echo "$BOOT_ARGS" > "$R/etc/default/raspi-extra-cmdline"   # raspi-firmware puts it in cmdline.txt, on every kernel update too
+# Raspberry Pi's raspi-firmware copies the kernel, initramfs, device trees and overlays to
+# /boot/firmware on every kernel update, and never touches these two files.
+cat > "$R/boot/firmware/config.txt" <<'EOF'
+# ETA Receiver, Raspberry Pi 4. eta-setup adds a HAT's dtoverlay= line at the end.
+[all]
+arm_64bit=1
+kernel=kernel8_rt.img
+initramfs initramfs8_rt followkernel
+dtparam=audio=on
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+disable_overscan=1
+EOF
+echo "console=serial0,115200 console=tty1 root=LABEL=RASPIROOT rootfstype=ext4 fsck.repair=yes rootwait net.ifnames=0 $BOOT_ARGS" > "$R/boot/firmware/cmdline.txt"
 mkdir -p "$R/etc/cloud/cloud.cfg.d" "$R/etc/netplan"
 cat > "$R/etc/cloud/cloud.cfg.d/99-eta.cfg" <<'EOF'
 # Raspberry Pi Imager writes user-data, meta-data and network-config to the boot partition.
@@ -109,21 +145,30 @@ chmod 600 "$R/etc/netplan/01-network-manager.yaml"
 apt_root update
 apt_root install raspi-firmware
 cp "$DEB" "$R/tmp/eta-receiver_${VER}_arm64.deb"
-apt_root install linux-image-rt-arm64 firmware-brcm80211 wireless-regdb \
+apt_root install linux-image-rpi-v8-rt initramfs-tools firmware-brcm80211 wireless-regdb \
     network-manager wpasupplicant netplan.io cloud-init cloud-guest-utils openssh-server \
-    sudo ca-certificates curl tzdata keyboard-configuration systemd-timesyncd ethtool \
+    sudo ca-certificates curl tzdata keyboard-configuration console-setup fake-hwclock \
+    systemd-timesyncd ethtool \
     "/tmp/eta-receiver_${VER}_arm64.deb"
 
-# 5. First-boot setup, and what this image is
+# Nothing but the kernel and boot firmware may come from Raspberry Pi's archive.
+from_pi=$(in_root sh -c 'dpkg-query -W -f "\${Package}\n" | xargs apt-cache policy' |
+    awk '/^[^ ]/ {p=$1} /^ \*\*\* / {getline; if ($0 ~ /raspberrypi/) print p}' |
+    grep -Ev '^(raspi-firmware|linux-[^:]*rpi[^:]*):$' || true)
+[ -z "$from_pi" ] || die "from Raspberry Pi's archive instead of Debian: $from_pi"
+
+# 5. First-boot setup, and what this image is. The Pi has no clock battery: fake-hwclock starts
+#    the first boot at the build time, not 2026-04 or 1970 (apt refuses lists "not yet valid").
+date -u '+%Y-%m-%d %H:%M:%S' > "$R/etc/fake-hwclock.data"
 systemctl --root="$R" enable eta-firstboot.service
-added=$(in_root dpkg-query -W -f '${Package} ${Version}\n' 'linux-image-*-rt-arm64' raspi-firmware eta-receiver 2>/dev/null |
+added=$(in_root dpkg-query -W -f '${Package} ${Version}\n' 'linux-image-*-rpi-v8-rt' raspi-firmware eta-receiver 2>/dev/null |
     awk '$2 != ""' | paste -sd, - | sed 's/,/, /g') || true
 cat > "$R/etc/eta-image" <<EOF
 product=ETA Receiver
 version=$VER
 base=Debian $SUITE (arm64), built $(date -u +%F)
 packages=$added
-boot_changes=cmdline.txt $BOOT_ARGS (from /etc/default/raspi-extra-cmdline)
+boot_changes=cmdline.txt $BOOT_ARGS
 source=$REPO/releases/tag/$TAG (join .part- files with cat); ETA itself: https://github.com/etaaudio/ETA/releases/tag/v$VER
 notice=Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in the Public Interest, Inc. This image is made by neither.
 EOF
@@ -131,7 +176,8 @@ EOF
 # 6. GPL source: every source package in the image, from the same archive state it was built
 #    from (eta-receiver's is its ETA release). 1900 MiB parts: release assets must be < 2 GiB.
 in_root dpkg-query -W -f '${source:Package}=${source:Version}\n' | sort -u | grep -v '^eta-receiver=' > "$W/sources.txt"
-sed 's/^Types: deb$/Types: deb-src/' "$R/etc/apt/sources.list.d/debian.sources" > "$R/etc/apt/sources.list.d/eta-src.sources"
+{ cat "$R/etc/apt/sources.list.d/debian.sources"; echo; cat "$R/etc/apt/sources.list.d/raspberrypi.sources"; } |
+    sed 's/^Types: deb$/Types: deb-src/' > "$R/etc/apt/sources.list.d/eta-src.sources"
 apt_root update
 mkdir -p "$W/src" "$R/srv/eta-src"
 mount --bind "$W/src" "$R/srv/eta-src"
@@ -159,8 +205,11 @@ bad=0
 check() { d=$1; shift; if "$@"; then echo "check ok: $d"; else echo "check FAILED: $d" >&2; bad=1; fi; }
 B=$R/boot/firmware
 kernel=$(sed -n 's/^kernel=//p' "$B/config.txt" 2>/dev/null | tail -1)
-check "config.txt boots the RT kernel ($kernel)" sh -c "case '$kernel' in *-rt-arm64) [ -s '$B/$kernel' ] ;; *) false ;; esac"
-check "an initramfs" sh -c "ls '$B'/initrd.img-*-rt-arm64 >/dev/null 2>&1"
+check "config.txt boots the RT kernel ($kernel)" sh -c "[ '$kernel' = kernel8_rt.img ] && [ -s '$B/$kernel' ]"
+check "the RT kernel is Raspberry Pi's" sh -c "ls '$R'/boot/vmlinuz-*-rpi-v8-rt >/dev/null 2>&1"
+check "an initramfs" test -s "$B/initramfs8_rt"
+check "HAT overlays" test -s "$B/overlays/hifiberry-dacplus.dtbo"
+
 check "Pi 4 device tree" test -s "$B/bcm2711-rpi-4-b.dtb"
 check "Pi boot firmware" test -s "$B/start4.elf"
 check "cmdline.txt is one line" test "$(wc -l < "$B/cmdline.txt")" -le 1
@@ -175,6 +224,7 @@ check "no SSH host keys" sh -c "! ls '$R'/etc/ssh/ssh_host_* >/dev/null 2>&1"
 check "empty machine-id" test ! -s "$R/etc/machine-id"
 check "Wi-Fi firmware licence" test -e "$R/usr/share/doc/firmware-brcm80211/copyright"
 check "boot firmware licence" test -e "$R/usr/share/doc/raspi-firmware/copyright"
+check "fake-hwclock has the build time" test -s "$R/etc/fake-hwclock.data"
 [ "$bad" = 0 ] || die "self-check failed"
 
 # 9. Compress
@@ -199,7 +249,7 @@ printf '%s\n' '{' \
 '  "os_list": [' \
 '    {' \
 "      \"name\": \"ETA Receiver $VER\"," \
-'      "description": "ETA network audio receiver for Raspberry Pi 4, with a real-time kernel. Based on Debian. Not made or endorsed by Raspberry Pi Ltd.",' \
+'      "description": "ETA network audio receiver for Raspberry Pi 4: USB DACs and audio HATs, with Raspberry Pi'"'"'s real-time kernel. Based on Debian. Not made or endorsed by Raspberry Pi Ltd.",' \
 '      "icon": "https://raw.githubusercontent.com/etaaudio/ETA/main/docs/images/logo/eta-icon.png",' \
 "      \"url\": \"$REPO/releases/download/$TAG/$name\"," \
 "      \"extract_size\": $img_size," \
