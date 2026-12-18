@@ -36,7 +36,7 @@ cleanup() {
 }
 trap cleanup EXIT
 in_root() { chroot "$R" "$@"; }
-apt_root() { in_root env DEBIAN_FRONTEND=noninteractive apt-get -y -q --no-install-recommends "$@"; }
+apt_root() { in_root env DEBIAN_FRONTEND=noninteractive apt-get -y -q --no-install-recommends -o Dpkg::Options::=--force-confold "$@"; }   # keep our /etc files
 
 # 1. Disk: a 512 MiB FAT boot partition (the Pi firmware reads it; so does Imager) and an ext4
 #    root that cloud-init grows to fill the card on first boot.
