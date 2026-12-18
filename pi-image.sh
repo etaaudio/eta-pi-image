@@ -1,5 +1,5 @@
 #!/bin/sh
-# pi-image.sh: build the ETA Receiver OS image for Raspberry Pi 4: Debian trixie (arm64) built
+# pi-image.sh: build the ETA Receiver OS image for Raspberry Pi 4 and 5: Debian trixie (arm64) built
 # from scratch, with Raspberry Pi's real-time kernel and boot firmware (from their archive, pinned
 # to those packages only: their kernel has the HAT drivers and overlays), cloud-init (so Raspberry
 # Pi Imager's user, SSH and Wi-Fi settings apply) and ETA's receiver package.
@@ -118,7 +118,7 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-
 # Raspberry Pi's raspi-firmware copies the kernel, initramfs, device trees and overlays to
 # /boot/firmware on every kernel update, and never touches these two files.
 cat > "$R/boot/firmware/config.txt" <<'EOF'
-# ETA Receiver, Raspberry Pi 4. eta-setup adds a HAT's dtoverlay= line at the end.
+# ETA Receiver, Raspberry Pi 4 and 5 (one kernel: Raspberry Pi's v8-rt). eta-setup adds a HAT's dtoverlay= line at the end.
 [all]
 arm_64bit=1
 kernel=kernel8_rt.img
@@ -218,6 +218,7 @@ check "an initramfs" test -s "$B/initramfs8_rt"
 check "HAT overlays" test -s "$B/overlays/hifiberry-dacplus.dtbo"
 
 check "Pi 4 device tree" test -s "$B/bcm2711-rpi-4-b.dtb"
+check "Pi 5 device trees" sh -c "test -s '$B/bcm2712-rpi-5-b.dtb' && test -s '$B/bcm2712d0-rpi-5-b.dtb'"
 check "Pi boot firmware" test -s "$B/start4.elf"
 check "cmdline.txt is one line" test "$(wc -l < "$B/cmdline.txt")" -le 1
 check "cmdline.txt has $BOOT_ARGS" grep -q "$BOOT_ARGS" "$B/cmdline.txt"
@@ -250,13 +251,14 @@ xz_sha=$(sha256sum "$OUT/$name" | cut -d' ' -f1)
 printf '%s\n' '{' \
 '  "imager": {' \
 '    "devices": [' \
-'      {"name": "Raspberry Pi 4", "tags": ["pi4-64bit"], "description": "Raspberry Pi 4 Model B"}' \
+'      {"name": "Raspberry Pi 5", "tags": ["pi5-64bit"], "description": "Raspberry Pi 5, 500 and CM5"},' \
+'      {"name": "Raspberry Pi 4", "tags": ["pi4-64bit"], "description": "Raspberry Pi 4 Model B, 400 and CM4"}' \
 '    ]' \
 '  },' \
 '  "os_list": [' \
 '    {' \
 "      \"name\": \"ETA Receiver $VER\"," \
-'      "description": "ETA network audio receiver for Raspberry Pi 4: USB DACs and audio HATs, with Raspberry Pi'"'"'s real-time kernel. Based on Debian. Not made or endorsed by Raspberry Pi Ltd.",' \
+'      "description": "ETA network audio receiver for Raspberry Pi 4 and 5: USB DACs and audio HATs, with Raspberry Pi'"'"'s real-time kernel. Based on Debian. Not made or endorsed by Raspberry Pi Ltd.",' \
 '      "icon": "https://raw.githubusercontent.com/etaaudio/ETA/main/docs/images/logo/eta-icon.png",' \
 "      \"url\": \"$REPO/releases/download/$TAG/$name\"," \
 "      \"extract_size\": $img_size," \
@@ -266,7 +268,7 @@ printf '%s\n' '{' \
 "      \"release_date\": \"$(date -u +%F)\"," \
 '      "init_format": "cloudinit-rpi",' \
 '      "capabilities": ["user_required"],' \
-'      "devices": ["pi4-64bit"]' \
+'      "devices": ["pi5-64bit", "pi4-64bit"]' \
 '    }' \
 '  ]' \
 '}' > "$OUT/os_list_eta.json"

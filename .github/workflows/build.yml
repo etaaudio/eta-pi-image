@@ -1,4 +1,4 @@
-# Build the ETA Receiver OS image for Raspberry Pi 4.
+# Build the ETA Receiver OS image for Raspberry Pi 4 and 5.
 # - repository_dispatch eta-release (sent by etaaudio/ETA when a release is published), or by
 #   hand with a tag: a draft release here with the image, its source and Imager's list.
 # - by hand with eta_ref (a branch or commit of etaaudio/ETA): a test build from that source,
@@ -80,9 +80,9 @@ jobs:
         run: |
           V=${TAG#v}
           cat > notes.md <<NOTES
-          Draft: test on a Pi 4, then publish.
+          Draft: test on a Pi 4 and a Pi 5, then publish.
 
-          **ETA Receiver ${V%%-*}** for Raspberry Pi 4: an OS based on Debian trixie with Raspberry Pi's real-time kernel and ETA's receiver: USB DACs and audio HATs.
+          **ETA Receiver ${V%%-*}** for Raspberry Pi 4 and 5: an OS based on Debian trixie with Raspberry Pi's real-time kernel and ETA's receiver: USB DACs and audio HATs.
 
           Raspberry Pi Imager 2.0 or later: App options → Content repository → \`https://github.com/etaaudio/eta-pi-image/releases/latest/download/os_list_eta.json\`. Setup: https://github.com/etaaudio/ETA/blob/main/docs/INSTALL.md
 
@@ -90,12 +90,12 @@ jobs:
 
           Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in the Public Interest, Inc. This image is not made or endorsed by either.
           NOTES
-          gh release create "$TAG" out/* --draft --title "ETA Receiver ${V} for Raspberry Pi 4" --notes-file notes.md
+          gh release create "$TAG" out/* --draft --title "ETA Receiver ${V} for Raspberry Pi 4 and 5" --notes-file notes.md
       - name: Test pre-release
         if: env.ETA_REF != '' && env.IN_TAG != ''
         run: |
           cat > notes.md <<NOTES
-          **Test build, not a release.** ETA built from [\`${ETA_SHA}\`](https://github.com/etaaudio/ETA/tree/${ETA_SHA}) (\`${ETA_REF}\`), for testing on a Pi 4. Based on Debian trixie with Raspberry Pi's real-time kernel; USB DACs and audio HATs.
+          **Test build, not a release.** ETA built from [\`${ETA_SHA}\`](https://github.com/etaaudio/ETA/tree/${ETA_SHA}) (\`${ETA_REF}\`), for testing on a Pi 4 or 5. Based on Debian trixie with Raspberry Pi's real-time kernel; USB DACs and audio HATs.
 
           Raspberry Pi Imager 2.0 or later: App options → Content repository → \`https://github.com/etaaudio/eta-pi-image/releases/download/${TAG}/os_list_eta.json\`
 
@@ -103,4 +103,4 @@ jobs:
 
           Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in the Public Interest, Inc. This image is not made or endorsed by either.
           NOTES
-          gh release create "$TAG" out/* --prerelease --latest=false --title "ETA Receiver ${TAG#v} (test) for Raspberry Pi 4" --notes-file notes.md
+          gh release create "$TAG" out/* --prerelease --latest=false --title "ETA Receiver ${TAG#v} (test) for Raspberry Pi 4 and 5" --notes-file notes.md
