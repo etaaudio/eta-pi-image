@@ -69,11 +69,11 @@ runcmd:
 EOF
 echo 'instance-id: boottest-1' > "$W/meta-data"
 mcopy -o -i "$P1" "$W/user-data" "$W/meta-data" ::
-args="$(sed 's/console=serial0,115200/console=ttyAMA0,115200/; s/console=tty1//' "$W/cmdline.txt") systemd.show_status=1"
+args="$(sed 's/console=serial0,115200/console=ttyAMA0,115200/; s/console=tty1//' "$W/cmdline.txt") systemd.show_status=1 panic=5"   # a failed start ends QEMU
 
 for n in 1 2; do
     echo "boot-test: start $n"
-    timeout 900 qemu-system-aarch64 -M raspi4b -kernel "$W/kernel8_rt.img" -initrd "$W/initramfs8_rt" \
+    timeout 600 qemu-system-aarch64 -M raspi4b -kernel "$W/kernel8_rt.img" -initrd "$W/initramfs8_rt" \
         -dtb "$W/pi4.dtb" -append "$args" -drive "file=$SD,if=sd,format=raw" \
         -display none -serial "file:$W/boot$n.log" -no-reboot < /dev/null || echo "boot-test: QEMU stopped with $?"
     tr -d '\r' < "$W/boot$n.log" | grep -aE "ode-ram:|BT$n |Kernel panic|FAILED" || true
@@ -92,4 +92,5 @@ for k in sshkey machine; do
     if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "check ok: the same $k after a restart"; else echo "check FAILED: $k: '$a', then '$b'" >&2; bad=1; fi
 done
 rm -f "$SD"
+[ $bad = 0 ] || { echo "boot-test: the end of the last log:"; log "$n" | tail -n 60; }
 exit $bad

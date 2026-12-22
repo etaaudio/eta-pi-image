@@ -15,7 +15,7 @@ ode_msg() { echo "ode-ram: $*" > /dev/console; }
 ode_device() {   # ode_device <label>: its device, once the card shows up (20 s)
 	i=0
 	while [ $i -lt 100 ]; do
-		dev=$(blkid -c /dev/null -L "$1") && [ -b "$dev" ] && { echo "$dev"; return 0; }
+		dev=$(ode-blkid -c /dev/null -L "$1") && [ -b "$dev" ] && { echo "$dev"; return 0; }
 		sleep 0.2
 		i=$((i + 1))
 	done
@@ -71,13 +71,13 @@ mountroot() {
 		ode_msg "loading the system into RAM ($((size_kb / 1024)) MB)"
 		cp "$sqfs" /ram/root.sqfs || panic "ode-ram: the copy into RAM failed"
 		want=$(cut -d' ' -f1 /system/a/root.sqfs.sha256)
-		have=$(sha256sum /ram/root.sqfs | cut -d' ' -f1)
+		have=$(ode-sha256sum /ram/root.sqfs | cut -d' ' -f1)
 		[ "$want" = "$have" ] || panic "ode-ram: root.sqfs checksum mismatch: the SD card may be damaged"
 		umount /system
 		sqfs=/ram/root.sqfs
 	fi
 	echo $mode > /ram/mode
-	loop=$(losetup -r -f --show "$sqfs") && mount -t squashfs -o ro "$loop" /lower || panic "ode-ram: cannot mount the squashfs"
+	loop=$(ode-losetup -r -f --show "$sqfs") && mount -t squashfs -o ro "$loop" /lower || panic "ode-ram: cannot mount the squashfs"
 	mkdir -p /ram/upper /ram/work
 	ode_restore
 	# shellcheck disable=SC2154  # rootmnt: set by init

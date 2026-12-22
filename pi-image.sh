@@ -240,7 +240,7 @@ check "cmdline.txt is one line" test "$(wc -l < "$B/cmdline.txt")" -le 1
 check "cmdline.txt has $BOOT_ARGS" grep -q "$BOOT_ARGS" "$B/cmdline.txt"
 check "cmdline.txt starts the system from RAM" grep -q 'boot=ode-ram root=LABEL=ODE_SYSTEM' "$B/cmdline.txt"
 in_root lsinitramfs /boot/firmware/initramfs8_rt > "$W/initramfs.txt"
-for f in scripts/ode-ram bin/busybox sbin/blkid sbin/losetup squashfs.ko overlay.ko loop.ko; do
+for f in scripts/ode-ram bin/busybox bin/ode-blkid bin/ode-losetup bin/ode-sha256sum squashfs.ko overlay.ko loop.ko; do
     check "initramfs has $f" sh -c "grep -q '$f' '$W/initramfs.txt' || grep -q '/$(basename "$f")\$' '$R'/lib/modules/*-rpi-v8-rt/modules.builtin"
 done
 check "poll_cpu = 3" grep -Eq '^poll_cpu *= *3$' "$R/usr/share/eta/eta-rx.conf"
