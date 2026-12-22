@@ -1,0 +1,17 @@
+# Starts before everything that keeps settings, so it stops after them: the last save has it all.
+[Unit]
+Description=Save settings from RAM to the SD card at shutdown
+ConditionPathExists=/mnt/rpi-ram/upper
+Before=NetworkManager.service cloud-init-network.service eta-autoconfig.service eta-rx.service rpi-audio-web.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+# no clock battery: the next start continues from this time
+ExecStop=-/usr/sbin/fake-hwclock save
+ExecStop=/usr/sbin/rpi-persist save --force
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

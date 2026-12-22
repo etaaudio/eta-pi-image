@@ -1,0 +1,8 @@
+#!/bin/sh
+# initramfs-tools hook: what the ode-ram boot script (next door, scripts/ode-ram) needs.
+[ "${1:-}" != prereqs ] || { echo busybox; exit 0; }
+. /usr/share/initramfs-tools/hook-functions
+manual_add_modules squashfs overlay loop ext4
+copy_exec /usr/sbin/blkid
+copy_exec /usr/sbin/losetup
+copy_exec /usr/bin/sha256sum

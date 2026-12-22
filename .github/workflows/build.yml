@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tools
-        run: sudo apt-get update && sudo apt-get install -y debootstrap debian-archive-keyring parted dosfstools e2fsprogs xz-utils
+        run: sudo apt-get update && sudo apt-get install -y debootstrap debian-archive-keyring dosfstools e2fsprogs fdisk squashfs-tools xz-utils
       - name: ETA package from a release
         if: env.ETA_REF == ''
         run: |
@@ -74,6 +74,19 @@ jobs:
             out/*.img.xz
             out/*.packages.txt
             out/os_list_eta.json
+          retention-days: 14
+      - name: Start it twice on an emulated Pi 4
+        run: |   # Debian's QEMU: the runner's is too old for the Pi 4
+          docker run --rm -v "$PWD:/w" -w /w debian:trixie sh -c '
+            apt-get -qq update && apt-get -qqy --no-install-recommends install qemu-system-arm mtools device-tree-compiler >/dev/null 2>&1 &&
+            sh tests/boot-test.sh work/eta.img boot-test'
+      - name: Its boot logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-test-logs
+          path: boot-test/*.log
+          if-no-files-found: ignore
           retention-days: 14
       - name: Draft release
         if: env.ETA_REF == ''

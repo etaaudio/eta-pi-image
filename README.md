@@ -34,6 +34,28 @@ The panel's code stays in ODE's repository. `pi-image.sh` fetches it at the comm
 NetworkManager), `features/` and `systemd/`. To take a newer panel, change `ODE_COMMIT` and run
 `python3 tests/test_host.py <checkout of that commit>`.
 
+## It runs from RAM
+
+At boot the whole system is copied into RAM, checked, and started from there; after that the SD card is only
+written when a setting changes. That is ODE's design, done here with Debian's own initramfs-tools; it is all
+in `ram/`.
+
+| Partition | Holds |
+| --- | --- |
+| `RASPIFIRM` (FAT) | firmware, kernel, initramfs, `config.txt`, `cmdline.txt`, Imager's settings. Mounted at `/boot/firmware` while something uses it |
+| `ODE_SYSTEM` | `a/root.sqfs`, the read-only system, and its checksum |
+| `ODE_DATA` | the saved settings, and the copy before them |
+
+- **Kept:** `/etc`, `/var/lib`, `/home`, `/root` and `/usr/local`. Saved right after a change in the control panel or
+  a new ETA pairing, within 10 minutes of any other change, and at shutdown. `rpi-persist status` shows when;
+  `sudo rpi-persist save` does it now. Keep large files elsewhere: these folders are in RAM too.
+- **Not kept:** logs, and packages installed with `apt`. Updates come as a new image; writing it replaces the
+  saved settings.
+- With too little RAM (a 1 GB Pi) the system is read from the card instead, and changes still stay in RAM.
+  `ode.mode=disk` in `cmdline.txt` chooses that.
+
+Every build starts the finished image twice on an emulated Pi 4 (`tests/boot-test.sh`).
+
 ## Source
 
 Each image release lists the packages it contains (`*.packages.txt`) and carries the source of

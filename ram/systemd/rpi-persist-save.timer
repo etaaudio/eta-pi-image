@@ -1,0 +1,9 @@
+[Unit]
+Description=Save changed settings every 10 minutes (the card is written only if something changed)
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target
