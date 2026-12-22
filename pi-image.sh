@@ -58,6 +58,7 @@ truncate -s 512M "$W/boot.img"
 mkfs.vfat -F 32 -n RASPIFIRM "$W/boot.img" >/dev/null
 mkdir -p "$R"
 mount --bind "$R" "$R"   # so that umount -R "$R" takes down everything below it
+mount --make-private "$R"   # or the mounts below also appear under the folder itself, and stay
 mkdir -p "$R/boot/firmware"
 LOOP=$(losetup --show -f "$W/boot.img")
 mount "$LOOP" "$R/boot/firmware"
@@ -264,6 +265,7 @@ sync
 umount -R "$R"
 losetup -d "$LOOP"
 LOOP=""
+! grep -q " ${R}[/ ]" /proc/mounts || die "still mounted under $R: the host's files would go into the image"
 rm -rf "$W/system" "$W/system.img" "$W/data.img"
 mkdir -p "$W/system/a"
 mksquashfs "$R" "$W/system/a/root.sqfs" -noappend -comp xz -b 1M -no-progress -quiet -wildcards \
