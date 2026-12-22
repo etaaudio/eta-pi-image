@@ -1,0 +1,15 @@
+name: tmp-boot
+on: {push: {branches: [claude/modest-archimedes-zkwpqs]}}
+permissions: {contents: read, actions: read}
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh run download 50981031450 -n eta-receiver-image-test -D dl; mkdir work; f=$(find dl -name '*.img.xz'); xz -dc "$f" > work/eta.img
+          sed -i 's/ panic=5"/ panic=5 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=info systemd.log_color=0"/; s/for n in 1 2; do/for n in 1; do/; s/timeout 600/timeout 480/' tests/boot-test.sh
+          docker run --rm -v "$PWD:/w" -w /w debian:trixie sh -c 'apt-get -qq update && apt-get -qqy --no-install-recommends install qemu-system-arm mtools device-tree-compiler >/dev/null 2>&1 && { sh tests/boot-test.sh work/eta.img boot-test || true; }' >/dev/null 2>&1
+          tr -d '\r' < boot-test/boot1.log
