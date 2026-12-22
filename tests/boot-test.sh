@@ -44,7 +44,7 @@ write_files:
         echo "BT$n sshkey=$(cut -d' ' -f2 /etc/ssh/ssh_host_ed25519_key.pub | sha256sum | cut -c1-16)"
         echo "BT$n machine=$(cut -c1-16 /etc/machine-id)"
         rpi-persist save | sed "s/^/BT$n save: /"
-        echo again > /etc/boottest-2
+        echo $n > /etc/boottest-2
         rpi-persist save | sed "s/^/BT$n changed: /"
         rpi-persist save | sed "s/^/BT$n unchanged: /"
         rpi-persist status | sed "s/^/BT$n /"
