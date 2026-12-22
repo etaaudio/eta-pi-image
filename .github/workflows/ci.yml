@@ -8,4 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: sudo apt-get install -y shellcheck && shellcheck -s sh pi-image.sh
+        run: sudo apt-get install -y shellcheck && shellcheck -s sh pi-image.sh panel/install.sh
+      - name: control panel on Debian (panel/host.py with ODE's panel at the pinned commit)
+        run: |
+          repo=$(sed -n 's/^ODE_REPO=//p' pi-image.sh) commit=$(sed -n 's/^ODE_COMMIT=//p' pi-image.sh)
+          git init -q ode && git -C ode fetch -q --depth 1 "$repo" "$commit" && git -C ode checkout -q FETCH_HEAD
+          python3 tests/test_host.py ode

@@ -1,0 +1,12 @@
+# The panel's performance settings: CPU governor, interrupt core, each endpoint's cores.
+# (Parked and reserved cores are on the kernel command line.)
+[Unit]
+Description=Apply the control panel's performance settings
+After=eta-rx.service rpi-audio-web.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/rpi-audio-web/svcctl tune
+
+[Install]
+WantedBy=multi-user.target

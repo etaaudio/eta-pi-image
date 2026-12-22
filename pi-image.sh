@@ -21,10 +21,14 @@ PI_KEY_FPR=CF8A1AF502A2AA2D763BAE7E82B129927FA3303E   # Raspberry Pi Archive Sig
 PI_KEYRING_DEB=pool/main/r/raspberrypi-archive-keyring/raspberrypi-archive-keyring_2025.1+rpt1_all.deb
 PI_KEYRING_SHA256=2e727149d7acb8cc7f604e66d0049161039c8aa1eaf1175e54f9e69d963d60e4
 REPO=https://github.com/etaaudio/eta-pi-image
+# ODE's control panel, installed by panel/install.sh. The commit's hash is also its checksum.
+ODE_REPO=https://github.com/etaaudio/open-design-endpoint-gentoo.git
+ODE_COMMIT=120c1f4958f4ac098f56b7a779280e0e5af73341
 BOOT_ARGS='isolcpus=3 nohz_full=3 rcu_nocbs=3'
 HOSTNAME_DEFAULT=eta-receiver   # Imager's hostname setting replaces it
 
 die() { echo "pi-image.sh: $*" >&2; exit 1; }
+HERE=$(cd "$(dirname "$0")" && pwd)
 DEB=${1:?usage: pi-image.sh <deb> <outdir>}
 OUT=${2:?usage: pi-image.sh <deb> <outdir>}
 [ -f "$DEB" ] || die "no such package: $DEB"
@@ -156,6 +160,7 @@ apt_root install linux-image-rpi-v8-rt initramfs-tools firmware-brcm80211 wirele
     network-manager wpasupplicant netplan.io cloud-init cloud-guest-utils openssh-server \
     sudo ca-certificates curl tzdata keyboard-configuration console-setup fake-hwclock \
     systemd-timesyncd ethtool \
+    python3 openssl avahi-daemon iw htop libnss-myhostname \
     "/tmp/eta-receiver_${VER}_arm64.deb"
 
 # Nothing but the kernel and boot firmware may come from Raspberry Pi's archive.
@@ -167,7 +172,11 @@ from_pi=$(in_root sh -c 'dpkg-query -W -f "\${Package}\n" | xargs apt-cache poli
 # 5. First-boot setup, and what this image is. The Pi has no clock battery: fake-hwclock starts
 #    the first boot at the build time, not 2026-04 or 1970 (apt refuses lists "not yet valid").
 date -u '+%Y-%m-%d %H:%M:%S' > "$R/etc/fake-hwclock.data"
-systemctl --root="$R" enable eta-firstboot.service
+rm -rf "$W/ode"
+git init -q "$W/ode"
+git -C "$W/ode" fetch -q --depth 1 "$ODE_REPO" "$ODE_COMMIT"
+git -C "$W/ode" checkout -q FETCH_HEAD
+sh "$HERE/panel/install.sh" "$R" "$W/ode"   # the control panel, and ETA's setup at each boot
 added=$(in_root dpkg-query -W -f '${Package} ${Version}\n' 'linux-image-*-rpi-v8-rt' raspi-firmware eta-receiver 2>/dev/null |
     awk '$2 != ""' | paste -sd, - | sed 's/,/, /g') || true
 cat > "$R/etc/eta-image" <<EOF
@@ -176,6 +185,7 @@ version=$VER
 base=Debian $SUITE (arm64), built $(date -u +%F)
 packages=$added
 boot_changes=cmdline.txt $BOOT_ARGS
+panel=$ODE_REPO at $ODE_COMMIT
 source=$REPO/releases/tag/$TAG (join .part- files with cat); ETA itself: https://github.com/etaaudio/ETA/releases/tag/v$VER
 notice=Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in the Public Interest, Inc. This image is made by neither.
 EOF
@@ -225,9 +235,13 @@ check "cmdline.txt has $BOOT_ARGS" grep -q "$BOOT_ARGS" "$B/cmdline.txt"
 check "cmdline.txt root by label" grep -q 'root=LABEL=RASPIROOT' "$B/cmdline.txt"
 check "poll_cpu = 3" grep -Eq '^poll_cpu *= *3$' "$R/usr/share/eta/eta-rx.conf"
 check "no /etc/eta-rx.conf" test ! -e "$R/etc/eta-rx.conf"
-for u in eta-rx eta-firstboot ssh NetworkManager cloud-init-main cloud-config cloud-final; do
+for u in eta-rx eta-autoconfig rpi-audio-web rpi-tune ssh NetworkManager cloud-init-main cloud-config cloud-final; do
     check "$u enabled" systemctl --root="$R" is-enabled -q "$u.service"
 done
+check "control panel loads" in_root /usr/bin/python3 -I -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "/usr/lib/rpi-audio-web"); import host, server; assert host.BOOT == "boot/firmware" and len(server.load_endpoints()) == 1'
+check "control panel helper" in_root /usr/lib/rpi-audio-web/svcctl help
+check "control panel sudo rule" in_root visudo -cq
+check "no control panel certificate yet" test ! -e "$R/etc/rpi-audio-web/tls"
 check "no SSH host keys" sh -c "! ls '$R'/etc/ssh/ssh_host_* >/dev/null 2>&1"
 check "empty machine-id" test ! -s "$R/etc/machine-id"
 check "Wi-Fi firmware licence" test -e "$R/usr/share/doc/firmware-brcm80211/copyright"

@@ -1,0 +1,15 @@
+# In place of eta-firstboot.service: finds the Ethernet port and the DAC at every boot, so a
+# DAC plugged in later is picked up, then applies what was chosen in the control panel. A
+# config edited by hand is kept (see /usr/lib/rpi-audio/eta-config).
+[Unit]
+Description=ETA receiver setup: port, DAC and the control panel's choices
+# Imager's user is made in cloud-init's network stage; ETA's setup adds it to group eta.
+After=cloud-init-network.service sound.target
+Before=eta-rx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/rpi-audio/eta-config
+
+[Install]
+WantedBy=multi-user.target

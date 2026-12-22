@@ -22,6 +22,18 @@ Then choose your Raspberry Pi (4 or 5), **ETA Receiver**, set your user, SSH and
 Plug in the DAC and Ethernet before powering on. Full instructions:
 [ETA's INSTALL.md](https://github.com/etaaudio/ETA/blob/main/docs/INSTALL.md).
 
+## The control panel
+
+`http://<name>.local/` (the name you set in Imager; `eta-receiver` if you set none) opens
+[ODE](https://github.com/etaaudio/open-design-endpoint-gentoo)'s control panel: ETA's settings, live
+performance, network and Wi-Fi, and a certificate for `https://`. The first password is `audio`; the panel
+asks you to change it.
+
+The panel's code stays in ODE's repository. `pi-image.sh` fetches it at the commit in `ODE_COMMIT`, and
+`panel/install.sh` installs it with what differs on Debian, all in `panel/`: `host.py` (systemd and
+NetworkManager), `features/` and `systemd/`. To take a newer panel, change `ODE_COMMIT` and run
+`python3 tests/test_host.py <checkout of that commit>`.
+
 ## Source
 
 Each image release lists the packages it contains (`*.packages.txt`) and carries the source of
