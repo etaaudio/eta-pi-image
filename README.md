@@ -1,5 +1,12 @@
 # ETA Receiver image for Raspberry Pi 4 and 5
 
+> [!IMPORTANT]
+> **This project is retired.** Its successor is [ODE, Open Design Endpoint](https://github.com/etaaudio/open-design-endpoint-gentoo):
+> an image for the Raspberry Pi with the ETA receiver, a control panel in the browser, more players
+> (AirPlay, Roon and others) and signed updates. ODE is in beta: see its [releases](https://github.com/etaaudio/open-design-endpoint-gentoo/releases).
+>
+> The images here stay available to download, but get no more updates, security fixes included.
+
 An operating system for Raspberry Pi 4 and 5 that runs the [ETA](https://github.com/etaaudio/ETA)
 network audio receiver: Debian trixie (arm64) with Raspberry Pi's real-time kernel and boot
 firmware, and ETA, built from scratch by `pi-image.sh`. On first boot it sets itself up: Ethernet,
