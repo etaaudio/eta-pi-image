@@ -86,11 +86,12 @@ for n in 1 2; do
     for c in 'root=overlay mode=ram' 'card=0' 'host=boottest user=tester' 'panel=[1-9]' 'https=[1-9]' 'changed: settings saved' 'end'; do want $n "BT$n $c"; done
     if log $n | grep -aE "BT$n (unchanged|failed):"; then echo "check FAILED: start $n: a save with nothing changed, or a failed service" >&2; bad=1; fi
 done
+if cat "$W"/boot?.log | grep -aq "Ordering cycle found"; then echo "check FAILED: systemd skipped a service to break an ordering cycle" >&2; bad=1; fi
 want 2 'ode-ram: restored settings from persist.tar'
 for k in sshkey machine; do
     a=$(log 1 | sed -n "s/.*BT1 $k=//p") b=$(log 2 | sed -n "s/.*BT2 $k=//p")
     if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "check ok: the same $k after a restart"; else echo "check FAILED: $k: '$a', then '$b'" >&2; bad=1; fi
 done
 rm -f "$SD"
-[ $bad = 0 ] || { echo "boot-test: the end of the last log:"; log "$n" | tail -n 60; }
+[ $bad = 0 ] || { echo "boot-test: the end of the last log:"; log "$n" | grep -av "^\[ .*bcm2835" | tail -n 150; }
 exit $bad

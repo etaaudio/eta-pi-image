@@ -2,7 +2,7 @@
 [Unit]
 Description=Save settings from RAM to the SD card at shutdown
 ConditionPathExists=/mnt/rpi-ram/upper
-Before=NetworkManager.service cloud-init-network.service eta-autoconfig.service eta-rx.service rpi-audio-web.service
+Before=NetworkManager.service eta-autoconfig.service eta-rx.service rpi-audio-web.service
 
 [Service]
 Type=oneshot

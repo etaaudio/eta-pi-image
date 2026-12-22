@@ -16,7 +16,8 @@ systemctl --root="$R" mask apt-daily.timer apt-daily-upgrade.timer fake-hwclock-
 install -d -m 0755 "$R/etc/systemd/journald.conf.d" "$R/etc/systemd/system/cloud-init-local.service.d"
 printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=16M\n' > "$R/etc/systemd/journald.conf.d/ode-ram.conf"
 # Imager's settings are on the boot partition, which is mounted only while something uses it
-printf '[Unit]\nRequiresMountsFor=/boot/firmware\n' > "$R/etc/systemd/system/cloud-init-local.service.d/ode-ram.conf"
+# (Wants, not Requires: unmounting it must not stop cloud-init)
+printf '[Unit]\nWantsMountsFor=/boot/firmware\n' > "$R/etc/systemd/system/cloud-init-local.service.d/ode-ram.conf"
 cat > "$R/etc/cloud/cloud.cfg.d/98-ode-ram.cfg" <<'EOF'
 # The root is in RAM: nothing to grow.
 growpart: {mode: "off"}
