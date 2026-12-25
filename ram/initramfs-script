@@ -1,0 +1,92 @@
+# shellcheck shell=sh
+# boot=ode-ram: copy the whole system into RAM and start it from there. ODE's design (its
+# initramfs/init), as an initramfs-tools boot script.
+#
+#   ODE_SYSTEM  a/root.sqfs, the read-only system, and root.sqfs.sha256
+#   ODE_DATA    persist.tar, the saved settings (/usr/sbin/rpi-persist writes it)
+#
+# root = overlay(lower: the squashfs in RAM, upper: tmpfs). ode.mode=disk on the kernel command
+# line, or too little RAM: the squashfs is read from the card instead; changes still stay in RAM.
+# init runs mount_top, mount_premount, mountroot and mount_bottom.
+. /scripts/local
+
+ode_msg() { echo "ode-ram: $*" > /dev/console; }
+
+ode_device() {   # ode_device <label>: its device, once the card shows up (20 s)
+	i=0
+	while [ $i -lt 100 ]; do
+		dev=$(ode-blkid -c /dev/null -L "$1") && [ -b "$dev" ] && { echo "$dev"; return 0; }
+		sleep 0.2
+		i=$((i + 1))
+	done
+	return 1
+}
+
+ode_restore() {   # the saved settings, into the upper layer; GNU tar from the system itself
+	dev=$(ode_device ODE_DATA) || { ode_msg "no ODE_DATA partition: settings will not be kept"; return; }
+	mkdir -p /ram/data
+	# read-write: ext4 repairs its journal after a power cut
+	mount -t ext4 -o noatime "$dev" /ram/data || { ode_msg "cannot mount ODE_DATA"; return; }
+	for f in persist.tar persist.tar.old; do
+		[ -s "/ram/data/$f" ] || continue
+		mount -o bind /ram/upper /lower/mnt
+		if chroot /lower /usr/bin/tar --xattrs --xattrs-include='*' --numeric-owner -xpf - -C /mnt < "/ram/data/$f"; then
+			umount /lower/mnt
+			ode_msg "restored settings from $f"
+			break
+		fi
+		umount /lower/mnt
+		ode_msg "$f is unreadable"
+		rm -rf /ram/upper
+		mkdir -p /ram/upper
+	done
+	umount /ram/data
+}
+
+mountroot() {
+	mode=ram
+	for arg in $(cat /proc/cmdline); do
+		case $arg in ode.mode=disk) mode=disk ;; esac
+	done
+	for m in ext4 loop squashfs overlay; do modprobe -q "$m"; done
+	mkdir -p /ram /system /lower
+
+	dev=$(ode_device ODE_SYSTEM) || panic "ode-ram: no ODE_SYSTEM partition"
+	mount -t ext4 -o ro,noatime "$dev" /system || panic "ode-ram: cannot mount $dev"
+	sqfs=/system/a/root.sqfs
+	[ -s "$sqfs" ] || panic "ode-ram: a/root.sqfs is missing on $dev"
+
+	# keep at least 256 MB, or a third of the free RAM, for the running system
+	size_kb=$(($(stat -c %s "$sqfs") / 1024))
+	while read -r key value _; do [ "$key" != MemAvailable: ] || avail_kb=$value; done < /proc/meminfo
+	reserve_kb=$((avail_kb / 3))
+	[ $reserve_kb -ge 262144 ] || reserve_kb=262144
+	if [ $mode = ram ] && [ $((size_kb + reserve_kb)) -gt "$avail_kb" ]; then
+		ode_msg "$((avail_kb / 1024)) MB of RAM free, too little for a $((size_kb / 1024)) MB system: running it from the card"
+		mode=disk
+	fi
+
+	mount -t tmpfs -o mode=0755,size=80% rpi-ram /ram
+	if [ $mode = ram ]; then
+		ode_msg "loading the system into RAM ($((size_kb / 1024)) MB)"
+		cp "$sqfs" /ram/root.sqfs || panic "ode-ram: the copy into RAM failed"
+		want=$(cut -d' ' -f1 /system/a/root.sqfs.sha256)
+		have=$(ode-sha256sum /ram/root.sqfs | cut -d' ' -f1)
+		[ "$want" = "$have" ] || panic "ode-ram: root.sqfs checksum mismatch: the SD card may be damaged"
+		umount /system
+		sqfs=/ram/root.sqfs
+	fi
+	echo $mode > /ram/mode
+	loop=$(ode-losetup -r -f --show "$sqfs") && mount -t squashfs -o ro "$loop" /lower || panic "ode-ram: cannot mount the squashfs"
+	mkdir -p /ram/upper /ram/work
+	ode_restore
+	# shellcheck disable=SC2154  # rootmnt: set by init
+	mount -t overlay -o lowerdir=/lower,upperdir=/ram/upper,workdir=/ram/work overlay "$rootmnt" ||
+		panic "ode-ram: cannot mount the overlay"
+	mkdir -p "$rootmnt/mnt/rpi-ram"
+	mount -o move /ram "$rootmnt/mnt/rpi-ram"   # rpi-persist saves from its upper/
+	if [ $mode = disk ]; then
+		mkdir -p "$rootmnt/mnt/rpi-ram/system"
+		mount -o move /system "$rootmnt/mnt/rpi-ram/system"
+	fi
+}

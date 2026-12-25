@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: sudo apt-get install -y shellcheck && shellcheck -s sh pi-image.sh panel/install.sh
+        run: sudo apt-get install -y shellcheck && shellcheck -s sh pi-image.sh panel/install.sh ram/install.sh ram/rpi-persist tests/boot-test.sh && shellcheck -s sh -e SC1091,SC2013,SC2015 ram/initramfs-hook ram/initramfs-script
       - name: control panel on Debian (panel/host.py with ODE's panel at the pinned commit)
         run: |
           repo=$(sed -n 's/^ODE_REPO=//p' pi-image.sh) commit=$(sed -n 's/^ODE_COMMIT=//p' pi-image.sh)

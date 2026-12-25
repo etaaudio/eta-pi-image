@@ -1,0 +1,81 @@
+#!/bin/sh
+# Keep settings across restarts on a system that runs from RAM: ODE's rpi-persist, for Debian.
+#
+#   rpi-persist save      write changed settings to the ODE_DATA partition
+#   rpi-persist status    show the boot mode and when settings were last saved
+#
+# Settings are the files changed in RAM under SAVE_PATHS, kept as one tar file plus the
+# previous one. The card is written only when their contents changed. During the very first
+# boot, saving waits until cloud-init has finished, so a power cut there starts it afresh
+# instead of keeping half of it (save --force, used at shutdown, doesn't wait).
+set -euf   # -f: the exclude patterns must reach tar unexpanded
+umask 077
+RAM=/mnt/rpi-ram
+SAVE_PATHS="etc var/lib home root usr/local"
+# Not settings: caches, leases, timestamps that change by themselves, and the package
+# database (packages installed while running are gone after a restart; so is their record).
+EXCLUDES="--exclude=etc/mtab --exclude=etc/resolv.conf --exclude=etc/ld.so.cache
+	--exclude=var/lib/dpkg --exclude=var/lib/apt --exclude=var/lib/initramfs-tools
+	--exclude=var/lib/systemd/random-seed --exclude=var/lib/systemd/timers
+	--exclude=var/lib/systemd/timesync --exclude=var/lib/private/systemd/timesync
+	--exclude=var/lib/NetworkManager/timestamps --exclude=var/lib/NetworkManager/seen-bssids
+	--exclude=var/lib/NetworkManager/*.lease --exclude=root/.cache --exclude=home/*/.cache"
+
+log() { logger -t rpi-persist -- "$*" 2>/dev/null || true; echo "$*"; }
+
+pack() {   # pack [tar options]: the settings as a tar file on stdout
+	# shellcheck disable=SC2086
+	tar --xattrs --xattrs-include='*' --numeric-owner --sort=name --warning=no-file-changed \
+		--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
+		--warning=no-file-ignored $EXCLUDES "$@" -cf - $paths || [ $? = 1 ]   # 1: a file changed meanwhile
+}
+
+save() {
+	[ -d "$RAM/upper" ] || { echo "not running from RAM; nothing to save"; return 0; }
+	if [ "${1:-}" != --force ] && [ ! -e /var/lib/cloud/instance/boot-finished ]; then
+		echo "first setup still running; settings are saved when it's done"
+		return 0
+	fi
+	exec 9> "$RAM/persist.lock"
+	flock 9
+	cd "$RAM/upper"
+	paths=""
+	for p in $SAVE_PATHS; do [ ! -e "$p" ] || paths="$paths $p"; done
+	[ -n "$paths" ] || return 0
+	# without times: NetworkManager and others rewrite the same contents
+	sum=$(pack --mtime=@0 | sha256sum | cut -d' ' -f1)
+	[ "$sum" != "$(cat "$RAM/persist.sum" 2>/dev/null)" ] || return 0
+	new=$RAM/persist.new
+	trap 'rm -f "$new"' EXIT
+	pack > "$new"
+	dev=$(blkid -L ODE_DATA) || { log "no ODE_DATA partition: settings not saved"; return 1; }
+	mkdir -p "$RAM/data"
+	mount -t ext4 -o noatime "$dev" "$RAM/data"
+	trap 'rm -f "$new"; umount "$RAM/data"' EXIT
+	rm -f "$RAM/data/persist.tar.new"
+	cp "$new" "$RAM/data/persist.tar.new" || { rm -f "$RAM/data/persist.tar.new"; log "settings not saved: ODE_DATA is full"; return 1; }
+	sync "$RAM/data/persist.tar.new"
+	[ ! -f "$RAM/data/persist.tar" ] || mv -f "$RAM/data/persist.tar" "$RAM/data/persist.tar.old"
+	mv -f "$RAM/data/persist.tar.new" "$RAM/data/persist.tar"
+	sync -f "$RAM/data/persist.tar"
+	umount "$RAM/data"
+	trap - EXIT
+	rm -f "$new"
+	echo "$sum" > "$RAM/persist.sum"
+	log "settings saved to the card"
+}
+
+status() {
+	[ -d "$RAM/upper" ] || { echo "not running from RAM"; return; }
+	if [ "$(cat "$RAM/mode")" = ram ]; then echo "system: in RAM ($(du -sh "$RAM/root.sqfs" | cut -f1))"
+	else echo "system: read from the card (too little RAM, or ode.mode=disk)"; fi
+	echo "changes in RAM: $(du -sh "$RAM/upper" 2>/dev/null | cut -f1)"
+	if [ -f "$RAM/persist.sum" ]; then echo "last saved: $(date -r "$RAM/persist.sum")"
+	else echo "last saved: not since this start"; fi
+}
+
+case ${1:-} in
+save) shift; save "$@" ;;
+status) status ;;
+*) echo "usage: rpi-persist save [--force] | status" >&2; exit 2 ;;
+esac

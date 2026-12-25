@@ -1,0 +1,10 @@
+[Unit]
+Description=Save changed settings from RAM to the SD card
+ConditionPathExists=/mnt/rpi-ram/upper
+# on the first boot: once Imager's user, SSH and Wi-Fi settings are in place
+After=cloud-final.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/rpi-persist save
+Nice=19

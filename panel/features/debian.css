@@ -1,4 +1,2 @@
-/* This image updates through Debian's packages and a new image, not ODE's updater. */
+/* This image updates through a new image, not ODE's updater. */
 .updsec { display: none; }
-/* It runs from the card, not from RAM. */
-#sys-ram-note { display: none; }

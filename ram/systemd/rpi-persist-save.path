@@ -1,0 +1,11 @@
+# The panel saves its own changes. These are ETA's: a new pairing, and what a sender sets.
+[Unit]
+Description=Save ETA's pairing and remote settings when they change
+
+[Path]
+PathChanged=/var/lib/eta-rx/peer
+PathChanged=/var/lib/eta-rx/output
+PathChanged=/var/lib/eta-rx/buffer_ms
+
+[Install]
+WantedBy=paths.target

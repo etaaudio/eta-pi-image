@@ -49,20 +49,19 @@ trap cleanup EXIT
 in_root() { chroot "$R" "$@"; }
 apt_root() { in_root env DEBIAN_FRONTEND=noninteractive apt-get -y -q --no-install-recommends -o Dpkg::Options::=--force-confold "$@"; }   # keep our /etc files
 
-# 1. Disk: a 512 MiB FAT boot partition (the Pi firmware reads it; so does Imager) and an ext4
-#    root that cloud-init grows to fill the card on first boot.
-rm -f "$IMG"
-truncate -s 3G "$IMG"
-parted -s "$IMG" mklabel msdos mkpart primary fat32 4MiB 516MiB mkpart primary ext4 516MiB 100%
-LOOP=$(losetup -P --show -f "$IMG")
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -b "${LOOP}p2" ] && break; sleep 1; done
-[ -b "${LOOP}p2" ] || die "no partitions on $LOOP"
-mkfs.vfat -F 32 -n RASPIFIRM "${LOOP}p1" >/dev/null
-mkfs.ext4 -q -L RASPIROOT "${LOOP}p2"
+# 1. The boot partition (FAT: the Pi firmware reads it; so does Imager), and a folder for the
+#    root, which step 9 packs into the card's system partition.
+rm -f "$IMG" "$W/boot.img"
+umount -R "$R" 2>/dev/null || true
+rm -rf --one-file-system "$R"
+truncate -s 512M "$W/boot.img"
+mkfs.vfat -F 32 -n RASPIFIRM "$W/boot.img" >/dev/null
 mkdir -p "$R"
-mount "${LOOP}p2" "$R"
+mount --bind "$R" "$R"   # so that umount -R "$R" takes down everything below it
+mount --make-private "$R"   # or the mounts below also appear under the folder itself, and stay
 mkdir -p "$R/boot/firmware"
-mount "${LOOP}p1" "$R/boot/firmware"
+LOOP=$(losetup --show -f "$W/boot.img")
+mount "$LOOP" "$R/boot/firmware"
 
 # 2. Debian base system
 debootstrap --arch=arm64 --components=main,non-free-firmware \
@@ -114,8 +113,9 @@ chmod 755 "$R/usr/sbin/policy-rc.d"
 
 # 3. Settings the packages read when they install
 cat > "$R/etc/fstab" <<'EOF'
-LABEL=RASPIROOT  /              ext4  rw,noatime  0 1
-LABEL=RASPIFIRM  /boot/firmware vfat  rw,noatime  0 2
+# The system runs from RAM (/etc/initramfs-tools/scripts/ode-ram). The boot partition is mounted
+# while something uses it, and unmounted a minute later.
+LABEL=RASPIFIRM  /boot/firmware vfat  rw,noatime,umask=0022,x-systemd.automount,x-systemd.idle-timeout=1min  0 2
 EOF
 echo "$HOSTNAME_DEFAULT" > "$R/etc/hostname"
 printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' "$HOSTNAME_DEFAULT" > "$R/etc/hosts"
@@ -132,7 +132,7 @@ dtoverlay=vc4-kms-v3d
 max_framebuffers=2
 disable_overscan=1
 EOF
-echo "console=serial0,115200 console=tty1 root=LABEL=RASPIROOT rootfstype=ext4 fsck.repair=yes rootwait net.ifnames=0 $BOOT_ARGS" > "$R/boot/firmware/cmdline.txt"
+echo "console=serial0,115200 console=tty1 boot=ode-ram root=LABEL=ODE_SYSTEM rootwait net.ifnames=0 $BOOT_ARGS" > "$R/boot/firmware/cmdline.txt"
 mkdir -p "$R/etc/cloud/cloud.cfg.d" "$R/etc/netplan"
 cat > "$R/etc/cloud/cloud.cfg.d/99-eta.cfg" <<'EOF'
 # Raspberry Pi Imager writes user-data, meta-data and network-config to the boot partition.
@@ -158,7 +158,7 @@ apt_root install raspi-firmware
 cp "$DEB" "$R/tmp/eta-receiver_${VER}_arm64.deb"
 apt_root install linux-image-rpi-v8-rt initramfs-tools firmware-brcm80211 wireless-regdb \
     network-manager wpasupplicant netplan.io cloud-init cloud-guest-utils openssh-server \
-    sudo ca-certificates curl tzdata keyboard-configuration console-setup fake-hwclock \
+    sudo ca-certificates curl tzdata keyboard-configuration console-setup fake-hwclock busybox \
     systemd-timesyncd ethtool \
     python3 openssl avahi-daemon iw htop libnss-myhostname \
     "/tmp/eta-receiver_${VER}_arm64.deb"
@@ -177,6 +177,12 @@ git init -q "$W/ode"
 git -C "$W/ode" fetch -q --depth 1 "$ODE_REPO" "$ODE_COMMIT"
 git -C "$W/ode" checkout -q FETCH_HEAD
 sh "$HERE/panel/install.sh" "$R" "$W/ode"   # the control panel, and ETA's setup at each boot
+# Run from RAM. Its boot script goes into the initramfs, and that is the last one written: a
+# newer kernel from apt would be on the card without its modules after a restart.
+sh "$HERE/ram/install.sh" "$R"
+in_root update-initramfs -u -k all
+echo 'update_initramfs=no' > "$R/etc/initramfs-tools/update-initramfs.conf"
+in_root sh -c 'dpkg-query -W -f "\${Package}\n" "linux-image-*" raspi-firmware | xargs apt-mark hold' >/dev/null
 added=$(in_root dpkg-query -W -f '${Package} ${Version}\n' 'linux-image-*-rpi-v8-rt' raspi-firmware eta-receiver 2>/dev/null |
     awk '$2 != ""' | paste -sd, - | sed 's/,/, /g') || true
 cat > "$R/etc/eta-image" <<EOF
@@ -184,7 +190,7 @@ product=ETA Receiver
 version=$VER
 base=Debian $SUITE (arm64), built $(date -u +%F)
 packages=$added
-boot_changes=cmdline.txt $BOOT_ARGS
+boot_changes=cmdline.txt $BOOT_ARGS; the system runs from RAM (rpi-persist status)
 panel=$ODE_REPO at $ODE_COMMIT
 source=$REPO/releases/tag/$TAG (join .part- files with cat); ETA itself: https://github.com/etaaudio/ETA/releases/tag/v$VER
 notice=Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered trademark of Software in the Public Interest, Inc. This image is made by neither.
@@ -232,10 +238,14 @@ check "Pi 5 device trees" sh -c "test -s '$B/bcm2712-rpi-5-b.dtb' && test -s '$B
 check "Pi boot firmware" test -s "$B/start4.elf"
 check "cmdline.txt is one line" test "$(wc -l < "$B/cmdline.txt")" -le 1
 check "cmdline.txt has $BOOT_ARGS" grep -q "$BOOT_ARGS" "$B/cmdline.txt"
-check "cmdline.txt root by label" grep -q 'root=LABEL=RASPIROOT' "$B/cmdline.txt"
+check "cmdline.txt starts the system from RAM" grep -q 'boot=ode-ram root=LABEL=ODE_SYSTEM' "$B/cmdline.txt"
+in_root lsinitramfs /boot/firmware/initramfs8_rt > "$W/initramfs.txt"
+for f in scripts/ode-ram bin/busybox bin/ode-blkid bin/ode-losetup bin/ode-sha256sum squashfs.ko overlay.ko loop.ko; do
+    check "initramfs has $f" sh -c "grep -q '$f' '$W/initramfs.txt' || grep -q '/$(basename "$f")\$' '$R'/lib/modules/*-rpi-v8-rt/modules.builtin"
+done
 check "poll_cpu = 3" grep -Eq '^poll_cpu *= *3$' "$R/usr/share/eta/eta-rx.conf"
 check "no /etc/eta-rx.conf" test ! -e "$R/etc/eta-rx.conf"
-for u in eta-rx eta-autoconfig rpi-audio-web rpi-tune ssh NetworkManager cloud-init-main cloud-config cloud-final; do
+for u in eta-rx eta-autoconfig rpi-audio-web rpi-tune rpi-persist ssh NetworkManager cloud-init-main cloud-config cloud-final; do
     check "$u enabled" systemctl --root="$R" is-enabled -q "$u.service"
 done
 check "control panel loads" in_root /usr/bin/python3 -I -c 'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "/usr/lib/rpi-audio-web"); import host, server; assert host.BOOT == "boot/firmware" and len(server.load_endpoints()) == 1'
@@ -249,11 +259,37 @@ check "boot firmware licence" test -e "$R/usr/share/doc/raspi-firmware/copyright
 check "fake-hwclock has the build time" test -s "$R/etc/fake-hwclock.data"
 [ "$bad" = 0 ] || die "self-check failed"
 
-# 9. Compress
+# 9. The card: p1 boot (FAT), p2 ODE_SYSTEM (a/root.sqfs, copied into RAM at boot), p3 ODE_DATA
+#    (the saved settings). The kernel and initramfs are on p1; the root doesn't need its copies.
 sync
 umount -R "$R"
 losetup -d "$LOOP"
 LOOP=""
+! grep -q " ${R}[/ ]" /proc/mounts || die "still mounted under $R: the host's files would go into the image"
+rm -rf "$W/system" "$W/system.img" "$W/data.img"
+mkdir -p "$W/system/a"
+mksquashfs "$R" "$W/system/a/root.sqfs" -noappend -comp xz -b 1M -no-progress -quiet -wildcards \
+    -e 'boot/vmlinuz*' 'boot/initrd*' 'boot/firmware/*' 'var/cache/apt/*' 'tmp/*' 'run/*'
+(cd "$W/system/a" && sha256sum root.sqfs > root.sqfs.sha256)
+sqfs_mb=$(($(stat -c %s "$W/system/a/root.sqfs") / 1048576))
+echo "pi-image.sh: the system takes $sqfs_mb MB of RAM"
+truncate -s $((sqfs_mb + sqfs_mb / 20 + 32))M "$W/system.img"
+mkfs.ext4 -q -L ODE_SYSTEM -m 0 -E root_owner=0:0 -d "$W/system" "$W/system.img"
+truncate -s 512M "$W/data.img"
+mkfs.ext4 -q -L ODE_DATA -m 0 "$W/data.img"
+start=4   # MiB
+parts=""
+truncate -s 4M "$IMG"
+for p in boot:c system:83 data:83; do
+    f=$W/${p%:*}.img mb=$(($(stat -c %s "$W/${p%:*}.img") / 1048576))
+    parts="$parts start=${start}MiB, size=${mb}MiB, type=${p#*:}
+"
+    dd if="$f" of="$IMG" bs=1M seek=$start conv=sparse,notrunc status=none
+    start=$((start + mb))
+done
+truncate -s "${start}M" "$IMG"
+printf 'label: dos\n%s' "$parts" | sfdisk -q "$IMG"
+rm -rf "$W/system" "$W/boot.img" "$W/system.img" "$W/data.img"
 img_size=$(stat -c %s "$IMG")
 img_sha=$(sha256sum "$IMG" | cut -d' ' -f1)
 name=eta-receiver-$VER-arm64.img.xz
